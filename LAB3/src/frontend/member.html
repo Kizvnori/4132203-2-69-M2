@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Register Member</title>
+  <style>
+    body { font-family: sans-serif; max-width: 600px; margin: 40px auto; }
+    label { display: block; margin-top: 12px; }
+    input { width: 100%; padding: 8px; box-sizing: border-box; }
+    button { margin-top: 16px; padding: 8px 16px; }
+    #result { margin-top: 16px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 24px; }
+    th, td { border: 1px solid #ccc; padding: 6px; text-align: left; }
+    td button { margin: 0 4px 0 0; padding: 4px 8px; }
+  </style>
+</head>
+<body>
+  <h1>Register Member</h1>
+  <form id="form">
+    <label>ID <input name="id" required></label>
+    <label>Name <input name="name" required></label>
+    <label>Age <input name="age" type="number" min="0" required></label>
+    <label>Password <input name="password" type="password" required></label>
+    <button type="submit">Register</button>
+    <button type="button" id="cancel" hidden>Cancel</button>
+  </form>
+  <p id="result" role="status"></p>
+
+  <table>
+    <thead><tr><th>ID</th><th>Name</th><th>Age</th><th>Actions</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <script>
+    const API = "../backend/member.php";
+    const form = document.getElementById("form");
+    const result = document.getElementById("result");
+    const rows = document.getElementById("rows");
+    const cancel = document.getElementById("cancel");
+    const f = form.elements;
+    let editing = null; // id being edited, null = register mode
+
+    const show = (ok, msg) => { result.textContent = msg; result.style.color = ok ? "green" : "red"; };
+
+    async function call(method, url, body) {
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: body && JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      return data;
+    }
+
+    async function load() {
+      try {
+        const list = await call("GET", API);
+        rows.replaceChildren(...list.map((m) => {
+          const tr = document.createElement("tr");
+          for (const v of [m.id, m.name, m.age]) tr.insertCell().textContent = v; // textContent avoids HTML injection
+          const td = tr.insertCell();
+          const edit = Object.assign(document.createElement("button"), { textContent: "Edit", onclick: () => startEdit(m) });
+          const del = Object.assign(document.createElement("button"), { textContent: "Delete", onclick: () => remove(m.id) });
+          td.append(edit, del);
+          return tr;
+        }));
+      } catch (err) { show(false, "Load failed: " + err.message); }
+    }
+
+    function setMode(m) {
+      editing = m ? m.id : null;
+      form.reset();
+      if (m) { f.id.value = m.id; f.name.value = m.name; f.age.value = m.age; }
+      f.id.readOnly = !!m;
+      f.password.required = !m; // blank password on edit = keep current
+      form.querySelector("[type=submit]").textContent = m ? "Save" : "Register";
+      cancel.hidden = !m;
+    }
+    const startEdit = (m) => setMode(m);
+    cancel.onclick = () => setMode(null);
+
+    async function remove(id) {
+      if (!confirm(`Delete member ${id}?`)) return;
+      try { const d = await call("DELETE", `${API}?id=${encodeURIComponent(id)}`); show(true, `${d.message} (id ${d.id})`); load(); }
+      catch (err) { show(false, "Error: " + err.message); }
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const body = Object.fromEntries(new FormData(form));
+        const d = await call(editing ? "PUT" : "POST", API, body);
+        show(true, `${d.message} (id ${d.id})`);
+        setMode(null);
+        load();
+      } catch (err) { show(false, "Error: " + err.message); }
+    });
+
+    load();
+  </script>
+</body>
+</html>
